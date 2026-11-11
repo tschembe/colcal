@@ -1,0 +1,52 @@
+{
+  "version": 2,
+  "title": "Ethanol-water with NRTL (azeotropic system)",
+  "units": "SI",
+  "components": [
+    "Ethanol",
+    "Water"
+  ],
+  "thermo": "nrtl",
+  "nrtl": {
+    "a12": -0.8009,
+    "a21": 3.4578,
+    "b12": 246.18,
+    "b21": -586.0809,
+    "alpha": 0.3
+  },
+  "feed": {
+    "flow": 100.0,
+    "mode": "PVF",
+    "T": 368.15,
+    "P": 101.325,
+    "vf": 0.0,
+    "z": [
+      0.1,
+      0.9
+    ]
+  },
+  "column": {
+    "n_stages": 30,
+    "feed_stage": 20,
+    "condenser": "total",
+    "p_top": 101.325,
+    "dp_stage": 0.0
+  },
+  "specs": [
+    {
+      "kind": "dist_molefrac",
+      "value": 0.8,
+      "component": 0
+    },
+    {
+      "kind": "bott_molefrac",
+      "value": 0.001,
+      "component": 0
+    }
+  ],
+  "shortcut": {
+    "rec_lk": 0.95,
+    "rec_hk": 0.95,
+    "r_factor": 1.3
+  }
+}

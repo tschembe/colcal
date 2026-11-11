@@ -1,0 +1,52 @@
+{
+  "version": 2,
+  "title": "Hexane-heptane, partial condenser",
+  "units": "SI",
+  "components": [
+    "n-Hexane",
+    "n-Heptane"
+  ],
+  "thermo": "ideal",
+  "nrtl": {
+    "a12": 0.0,
+    "a21": 0.0,
+    "b12": 0.0,
+    "b21": 0.0,
+    "alpha": 0.3
+  },
+  "feed": {
+    "flow": 200,
+    "mode": "PVF",
+    "T": 368.15,
+    "P": 101.325,
+    "vf": 0.0,
+    "z": [
+      0.4,
+      0.6
+    ]
+  },
+  "column": {
+    "n_stages": 25,
+    "feed_stage": 13,
+    "condenser": "partial",
+    "p_top": 150.0,
+    "dp_stage": 0.5
+  },
+  "specs": [
+    {
+      "kind": "reflux_ratio",
+      "value": 3.0,
+      "component": 0
+    },
+    {
+      "kind": "dist_recovery",
+      "value": 0.98,
+      "component": 0
+    }
+  ],
+  "shortcut": {
+    "rec_lk": 0.95,
+    "rec_hk": 0.95,
+    "r_factor": 1.3
+  }
+}

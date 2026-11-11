@@ -1,0 +1,52 @@
+{
+  "version": 2,
+  "title": "Benzene-toluene design",
+  "units": "SI",
+  "components": [
+    "Benzene",
+    "Toluene"
+  ],
+  "thermo": "ideal",
+  "nrtl": {
+    "a12": 0.0,
+    "a21": 0.0,
+    "b12": 0.0,
+    "b21": 0.0,
+    "alpha": 0.3
+  },
+  "feed": {
+    "flow": 100.0,
+    "mode": "PVF",
+    "T": 368.15,
+    "P": 101.325,
+    "vf": 0.0,
+    "z": [
+      0.5,
+      0.5
+    ]
+  },
+  "column": {
+    "n_stages": 16,
+    "feed_stage": 9,
+    "condenser": "total",
+    "p_top": 101.325,
+    "dp_stage": 0.0
+  },
+  "specs": [
+    {
+      "kind": "dist_molefrac",
+      "value": 0.95,
+      "component": 0
+    },
+    {
+      "kind": "bott_molefrac",
+      "value": 0.05,
+      "component": 0
+    }
+  ],
+  "shortcut": {
+    "rec_lk": 0.95,
+    "rec_hk": 0.95,
+    "r_factor": 1.3
+  }
+}

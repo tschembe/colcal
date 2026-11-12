@@ -11,6 +11,8 @@ STREAM = QColor("#000080")
 FILL = QColor("#c0c0c0")
 FILL_HI = QColor("#b9c6e6")
 ENERGY = QColor("#a00000")
+CALC = QColor("#0000c0")        # calculated values (same convention as the pages)
+INPUT = QColor("#000000")       # user inputs
 
 
 class FlowsheetView(QGraphicsView):
@@ -93,9 +95,9 @@ class FlowsheetView(QGraphicsView):
             self._tag(t, key)
         return t
 
-    def _block(self, x, y, lines, key, align="left"):
+    def _block(self, x, y, lines, key, align="left", color=None):
         for i, s in enumerate(lines):
-            self._text(x, y + 13 * i, s, key=key, size=8, color=QColor("#202020"), align=align)
+            self._text(x, y + 13 * i, s, key=key, size=8, color=color or CALC, align=align)
 
     def redraw(self):
         sc = self.scene()
@@ -123,6 +125,10 @@ class FlowsheetView(QGraphicsView):
         self._text((cx0 + cx1) / 2, bot + 6, "T-101", "column", bold=True, align="center")
         self._text((cx0 + cx1) / 2, bot + 20, f"{N} stages", "column", size=8,
                    align="center")
+        sizing = self.labels.get("column", [])                     # sizing (blue)
+        for k, line in enumerate(sizing):       # left of the column foot, clear of pipes
+            self._text(cx0 - 6, bot - 14 * (len(sizing) - k), line, "column", size=8,
+                       color=CALC, align="right")
 
         # condenser + reflux drum
         cond_c = QPointF(250, 42)
@@ -173,7 +179,7 @@ class FlowsheetView(QGraphicsView):
         # result labels
         lb = self.labels
         if "feed" in lb:
-            self._block(8, fy + 10, lb["feed"], "feed")
+            self._block(8, fy + 10, lb["feed"], "feed", color=INPUT)
         if "distillate" in lb:
             self._block(296, dy + 8, lb["distillate"], "distillate")
         if "bottoms" in lb:

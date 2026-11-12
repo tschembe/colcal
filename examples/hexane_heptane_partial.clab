@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "title": "Hexane-heptane, partial condenser",
   "units": "SI",
   "components": [
@@ -48,5 +48,14 @@
     "rec_lk": 0.95,
     "rec_hk": 0.95,
     "r_factor": 1.3
+  },
+  "condenser_utility": {
+    "cw_in": 303.15,
+    "cw_out": 313.15,
+    "U": 800.0
+  },
+  "reboiler_utility": {
+    "steam_P": 300.0,
+    "U": 1000.0
   }
 }

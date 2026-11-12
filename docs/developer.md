@@ -19,22 +19,30 @@ Python 3.11+ is required. Dependencies: PySide6, NumPy, SciPy, Matplotlib, pytes
       case.py                  Case: all user inputs, .clab (JSON) load/save, builds thermo + feed
       core/
         components.py          pure-component library (frozen dataclasses)
+        liquid_props.py        liquid density / viscosity / surface tension (Perry's, Mulero)
         thermo.py              IdealThermo, NRTLThermo, make_thermo()
         nrtl_data.py           NRTL binary parameter databank
         stream.py              Stream: flow, T, P, composition, phase split, enthalpy
         units.py               SI <-> display unit conversion
       unitops/
         column.py              rigorous column: solve_RD() (inner), simulate() (outer)
+        exchangers.py          condenser / reboiler sizing, steam properties
+        sizing.py              tray column: O'Connell efficiency, Fair flooding diameter, height
         shortcut.py            Fenske-Underwood-Gilliland
+        design.py              column design: targets -> N, feed stage, R (design_column)
       gui/
         main_window.py         window, menus, file handling, solver thread
         panels.py              input pages (Components, Feed, Column, Specs, Shortcut)
+        exchangers.py          Exchangers page (utility inputs, sizing results)
+        design.py              Design tab (product targets, designed column)
+        sizing.py              Sizing tab (tray inputs, column size, tray loading)
         results.py             result tables + CSV export
         plots.py               matplotlib profiles, McCabe-Thiele, T-x-y
         flowsheet.py           clickable column schematic (QGraphicsScene)
-        widgets.py             UnitManager, QuantityEdit
+        widgets.py             UnitManager, QuantityEdit (input / calculated / missing states)
         style.py               gray theme
-    tests/                     test_engine.py, test_nrtl.py, test_gui.py
+    tests/                     test_engine.py, test_nrtl.py, test_design.py, test_exchangers.py,
+                               test_properties.py, test_sizing.py, test_gui.py
     docs/                      user guide, theory, this file
     examples/                  sample .clab cases
 
@@ -43,8 +51,33 @@ Rules that keep the layers separate:
 - `core/` and `unitops/` never import Qt. Everything there can be used from a script.
 - All engine values are SI (K, kPa, kmol/h, kJ/kmol, kW). Conversion happens only in
   `gui/` through `UnitManager`.
-- The GUI never computes engineering results itself; it calls `Case`, `simulate` and
-  `shortcut`.
+- The GUI never computes engineering results itself; it calls `Case`, `simulate`,
+  `design_column` and `shortcut`.
+- Simulation and design are separate engine entry points: `simulate(thermo, feed, cfg,
+  specs)` for a given column, `design_column(thermo, feed, targets, condenser, p_top,
+  dp_stage)` to determine the column. In the GUI, design is a tab (F7); its result only
+  enters the case through *Apply to column*.
+
+## Input / calculated / required convention
+
+The GUI shows the origin of every number: black = user input, blue = calculated,
+yellow = required and empty. Keep to it when adding widgets:
+
+- Numeric fields are `QuantityEdit`. Use `set_value(v)` for a user input and
+  `set_calculated(v)` for a program result (blue, read-only). Pass `required=True` for
+  inputs the calculation cannot run without; an empty required field turns yellow.
+- Values may be `None` (empty). `Case.missing()` lists required inputs that are still
+  empty, as `(page, description)` pairs; `Case.blank()` creates a case with all of them
+  empty. Add new required inputs to both.
+- Use `calc_label()` for calculated text and `CALC_COLOR` for calculated table cells.
+- A field that is an input in one mode and a result in another (feed temperature /
+  vapour fraction) switches between `set_value` and `set_calculated`.
+
+Inputs are sized to their content and never stretched to the window width:
+`QuantityEdit` and spin boxes use the shared `FIELD_WIDTH`; wrap combo boxes and spin
+boxes in `compact()` (otherwise `QFormLayout` stretches them across the row). Editable
+tables use fixed-width value columns and are sized to their contents (see
+`FeedPanel._fit_table`).
 
 ## Using the engine from a script
 
@@ -90,6 +123,9 @@ they are not zero), and register it in `make_thermo`.
 
 **Add a component** – append a `Component(...)` to `_LIB` in `core/components.py`
 (Antoine constants in mmHg/°C). Add a boiling-point check if the data source is new.
+Also add its liquid properties to `_DATA` in `core/liquid_props.py` (Perry's Tables 2-32
+and 2-313, Mulero surface tension) and reference values to `tests/test_properties.py`;
+`test_every_component_has_sizing_data` fails until you do.
 
 **Add an NRTL pair** – add a row to `_DATA` in `core/nrtl_data.py` as
 `(a_ij, a_ji, b_ij, b_ji, alpha)` and add a literature check to `tests/test_nrtl.py`
@@ -123,13 +159,23 @@ Read `docs/theory.md` first. Practical points when changing `unitops/column.py`:
 |---|---|
 | `tests/test_engine.py` | ideal thermo, flashes, shortcut, every spec type, balances, invalid input, case files |
 | `tests/test_nrtl.py` | NRTL consistency, literature VLE and azeotropes, pinched columns, infeasible specs |
-| `tests/test_gui.py` | headless GUI workflow: run, component change, units, NRTL controls |
+| `tests/test_exchangers.py` | steam properties against steam tables, sizing hand calculations, warnings, blank case |
+| `tests/test_design.py` | minimum reflux (Underwood formula, ethanol–water tangent pinch), designs meet targets with closed balances and are minimal, bad targets, design inputs in case files |
+| `tests/test_properties.py` | liquid density, viscosity, surface tension of every component against handbook values |
+| `tests/test_sizing.py` | Fair chart points, O'Connell, hand calculation of a tray, √throughput scaling, inputs, warnings |
+| `tests/test_gui.py` | headless GUI workflow: run, component change, units, NRTL controls, input/calculated states, exchangers page |
 
 Every result test checks the mass and energy balance closure, not only the solver's own
 convergence flag.
 
-## Case file format (`.clab`, version 2)
+## Case file format (`.clab`, version 4)
 
 JSON with keys `version`, `title`, `units`, `components`, `thermo` (`"ideal"`/`"nrtl"`),
-`nrtl` (`a12`, `a21`, `b12`, `b21`, `alpha`), `feed`, `column`, `specs`, `shortcut`.
-Values are SI. Version 1 files (no `nrtl` key) still load.
+`nrtl` (`a12`, `a21`, `b12`, `b21`, `alpha`), `feed`, `column`, `specs`, `shortcut`,
+`condenser_utility` (`cw_in`, `cw_out`, `U`), `reboiler_utility` (`steam_P`, `U`),
+`design` (`top_kind`, `top_value`, `bott_kind`, `bott_value`, `r_factor`) and `sizing`
+(`tray_spacing`, `flood_fraction`, `top_space`, `bottom_space`, `efficiency`; `null` =
+O'Connell).
+Values are SI; a required input that is still empty is stored as `null`. Older files
+(version 1 without `nrtl`, version 2 without utilities, version 3 without design targets or sizing)
+still load.

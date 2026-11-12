@@ -10,6 +10,11 @@ GRAY_DARK = "#808080"
 SHADOW = "#404040"
 NAVY = "#0a246a"        # classic selection / title blue
 WHITE = "#ffffff"
+CALC = "#0000c0"        # values calculated by the program
+MISSING = "#fff2a8"     # required input still empty
+HOVER = "#e8edf6"       # pale navy tint: pointer over a dropdown or list item
+SELECT = "#c9d5ec"      # stronger navy tint: highlighted / current list item
+FOCUS_EDGE = "#4a5f8f"  # border of a hovered or open dropdown
 
 STYLESHEET = f"""
 QMainWindow, QDialog {{ background: {GRAY}; }}
@@ -36,8 +41,32 @@ QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox {{
     border: 1px solid {GRAY_DARK}; border-radius: 0px; padding: 1px 3px;
     background: {WHITE}; min-height: 18px;
 }}
+/* Dropdowns: colour-only states (same 1px border, no size change).
+   The popup items are drawn by a menu-style delegate that takes its highlight
+   from the QComboBox rule, not the view: without selection-* here the white
+   field background leaks in and the hovered item becomes white-on-white.
+   (The highlight follows the pointer, so it is also the item-hover colour.) */
+QComboBox {{ selection-background-color: {SELECT}; selection-color: #000000; }}
+QComboBox:hover, QComboBox:focus {{ border-color: {FOCUS_EDGE}; }}
+QComboBox:hover {{ background: {HOVER}; }}
+QComboBox:on {{ background: {SELECT}; border-color: {FOCUS_EDGE}; }}
+QComboBox:disabled {{ background: {GRAY_LIGHT}; color: {GRAY_DARK}; border-color: #a8a49c; }}
+QComboBox QAbstractItemView {{
+    background: {WHITE}; color: #000000; border: 1px solid {FOCUS_EDGE};
+    selection-background-color: {SELECT}; selection-color: #000000; outline: 0;
+}}
 QLineEdit:read-only {{ background: {GRAY_LIGHT}; }}
-QLineEdit[invalid="true"] {{ background: #ffd8d8; }}
+QLineEdit[role="input"] {{ color: #000000; background: {WHITE}; }}
+QLineEdit[role="calc"] {{ color: {CALC}; background: {GRAY_LIGHT}; }}
+QLineEdit[role="missing"] {{ background: {MISSING}; }}
+QLineEdit[role="invalid"] {{ background: #ffd8d8; }}
+/* disabled inputs keep the gray look instead of the input/missing colours */
+QLineEdit[role="input"]:disabled, QLineEdit[role="missing"]:disabled,
+QLineEdit[role="invalid"]:disabled {{ background: {GRAY_LIGHT}; color: {GRAY_DARK}; }}
+QLabel[role="calc"] {{ color: {CALC}; }}
+QLabel[role="legend-input"] {{ color: #000000; background: {WHITE}; border: 1px solid {GRAY_DARK}; padding: 0 6px; }}
+QLabel[role="legend-calc"] {{ color: {CALC}; background: {GRAY_LIGHT}; border: 1px solid {GRAY_DARK}; padding: 0 6px; }}
+QLabel[role="legend-missing"] {{ color: #000000; background: {MISSING}; border: 1px solid {GRAY_DARK}; padding: 0 6px; }}
 QPushButton {{
     border: 1px solid {SHADOW}; border-radius: 0px; padding: 3px 12px;
     background: qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 #f0eee9, stop:1 {GRAY});

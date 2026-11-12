@@ -13,8 +13,11 @@ from .core.stream import Stream
 from .core import nrtl_data
 from .core.thermo import IdealThermo, make_thermo
 from .unitops.column import ColumnConfig, Spec
+from .unitops.design import DesignTargets
+from .unitops.exchangers import CondenserUtility, ReboilerUtility
+from .unitops.sizing import SizingInput
 
-FILE_VERSION = 2
+FILE_VERSION = 4
 THERMO_MODELS = ("ideal", "nrtl")
 
 
@@ -47,6 +50,50 @@ class Case:
     title: str = "Untitled"
     thermo_model: str = "ideal"           # "ideal" | "nrtl"
     nrtl: dict = field(default_factory=nrtl_data.zero)   # a12, a21, b12, b21, alpha
+    cond_util: CondenserUtility = field(default_factory=CondenserUtility)
+    reb_util: ReboilerUtility = field(default_factory=ReboilerUtility)
+    design: DesignTargets = field(default_factory=DesignTargets)
+    sizing: SizingInput = field(default_factory=SizingInput)
+
+    @classmethod
+    def blank(cls) -> "Case":
+        """New case with every required input empty (None)."""
+        c = cls()
+        c.feed = FeedInput(flow=None, mode="PVF", T=None, P=None, vf=None, z=[None, None])
+        c.column.p_top = None
+        c.specs = [Spec("reflux_ratio", None), Spec("distillate_rate", None)]
+        return c
+
+    def missing(self) -> list:
+        """Required inputs not yet entered, as (page, description) pairs."""
+        m = []
+        fd = self.feed
+        if fd.flow is None:
+            m.append(("Feed", "feed molar flow"))
+        if fd.P is None:
+            m.append(("Feed", "feed pressure"))
+        if fd.mode == "TP" and fd.T is None:
+            m.append(("Feed", "feed temperature"))
+        if fd.mode != "TP" and fd.vf is None:
+            m.append(("Feed", "feed vapour fraction"))
+        if any(v is None for v in fd.z):
+            m.append(("Feed", "feed composition"))
+        if self.column.p_top is None:
+            m.append(("Column", "condenser (top) pressure"))
+        for i, s in enumerate(self.specs):
+            if s.value is None:
+                m.append(("Specifications", f"value of specification {i + 1}"))
+        return m
+
+    def missing_for_design(self) -> list:
+        """Inputs the Design tab needs: feed, column pressure and the targets."""
+        m = [(p, d) for p, d in self.missing() if p != "Specifications"]
+        d = self.design
+        for v, what in ((d.top_value, "distillate target"), (d.bott_value, "bottoms target"),
+                        (d.r_factor, "R / Rmin")):
+            if v is None:
+                m.append(("Design", what))
+        return m
 
     def reset_nrtl(self) -> bool:
         """Load databank NRTL parameters for the current pair; False if none."""
@@ -60,6 +107,9 @@ class Case:
 
     def feed_stream(self, thermo: IdealThermo | None = None) -> Stream:
         th = thermo or self.thermo()
+        miss = [d for page, d in self.missing() if page == "Feed"]
+        if miss:
+            raise ValueError("Required input missing: " + ", ".join(miss) + ".")
         z = np.asarray(self.feed.z, dtype=float)
         if z.sum() <= 0 or np.any(z < 0):
             raise ValueError("Feed composition must be non-negative and not all zero.")
@@ -89,6 +139,10 @@ class Case:
             "column": asdict(self.column),
             "specs": [asdict(s) for s in self.specs],
             "shortcut": asdict(self.shortcut),
+            "condenser_utility": asdict(self.cond_util),
+            "reboiler_utility": asdict(self.reb_util),
+            "design": asdict(self.design),
+            "sizing": asdict(self.sizing),
         }
 
     @classmethod
@@ -103,6 +157,10 @@ class Case:
             title=d.get("title", "Untitled"),
             thermo_model=d.get("thermo", "ideal"),
             nrtl=dict(d.get("nrtl") or nrtl_data.lookup(*d["components"]) or nrtl_data.zero()),
+            cond_util=CondenserUtility(**d.get("condenser_utility", {})),
+            reb_util=ReboilerUtility(**d.get("reboiler_utility", {})),
+            design=DesignTargets(**d.get("design", {})),
+            sizing=SizingInput(**d.get("sizing", {})),
         )
 
     def save(self, path: str):

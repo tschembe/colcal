@@ -739,6 +739,12 @@ def simulate(thermo: IdealThermo, feed: Stream, cfg: ColumnConfig,
             D_fixed = Fq - s.value
         else:
             free.append(s)
+    if D_balance is not None and D_fixed is None:
+        # binary + two composition/recovery specs: D is fixed by mass balance, and
+        # with D fixed either spec implies the other. Searching on R alone is far
+        # more robust than the 2-D search (which can stall at many stages).
+        D_fixed = D_balance
+        free = free[:1]
 
     # initial guesses for the free variables
     R0 = R_fixed if R_fixed is not None else 2.0

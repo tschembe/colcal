@@ -1,4 +1,4 @@
-"""ChemEngLab - launch the desktop application."""
+"""ColCal (Column Calculator) - launch the desktop application."""
 import sys
 
 from PySide6.QtWidgets import QApplication
@@ -9,7 +9,7 @@ from cheminglab.gui.main_window import MainWindow
 
 def main():
     app = QApplication(sys.argv)
-    app.setApplicationName("ChemEngLab")
+    app.setApplicationName("ColCal")
     style.apply(app)
     win = MainWindow()
     if len(sys.argv) > 1:

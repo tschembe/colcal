@@ -12,13 +12,16 @@ from PySide6.QtWidgets import (
 )
 
 from ..unitops.column import SPEC_KINDS
-from .widgets import UnitManager, fmt_num, hint
+from .widgets import CALC_COLOR, UnitManager, fmt_num, hint
 
 SECTION_BG = QBrush(QColor("#e4e1db"))
+CALC_BRUSH = QBrush(QColor(CALC_COLOR))
 
 
-def _item(text, left=False, bold=False, section=False):
+def _item(text, left=False, bold=False, section=False, calc=False):
     it = QTableWidgetItem(text)
+    if calc:
+        it.setForeground(CALC_BRUSH)
     it.setFlags(it.flags() & ~Qt.ItemIsEditable)
     it.setTextAlignment((Qt.AlignLeft if left else Qt.AlignRight) | Qt.AlignVCenter)
     if bold or section:
@@ -65,8 +68,19 @@ class ResultsPanel(QWidget):
     def set_result(self, result, names, mw, model_name=""):
         self.result, self.names, self.mw = result, list(names), np.asarray(mw)
         self.model_name = model_name
+        self.cond = self.reb = None
         self.stale.setText("")
         self.render()
+
+    def set_sizing(self, sizing):
+        self.sizing = sizing
+        if self.result is not None:
+            self._render_summary()
+
+    def set_exchangers(self, cond, reb):
+        self.cond, self.reb = cond, reb
+        if self.result is not None:
+            self._render_summary()
 
     def mark_stale(self):
         if self.result is not None:
@@ -107,7 +121,8 @@ class ResultsPanel(QWidget):
                     table.setItem(i, j, _item("", section=True))
                 continue
             for j, v in enumerate(row):
-                table.setItem(i, j, _item(str(v), left=(j == 0)))
+                # every value in a results table is calculated -> blue
+                table.setItem(i, j, _item(str(v), left=(j == 0), calc=(j > 0)))
         hh = table.horizontalHeader()
         hh.setSectionResizeMode(QHeaderView.ResizeToContents)
         if stretch_first:
@@ -140,6 +155,33 @@ class ResultsPanel(QWidget):
             rows.append((f"{lbl}" + (f" [{unit}]" if unit else ""),
                          f"target {um.fmt(qty, spec.value, 6)}  →  achieved "
                          f"{um.fmt(qty, achieved, 6)}"))
+        cond, reb = getattr(self, "cond", None), getattr(self, "reb", None)
+        if cond is not None or reb is not None:
+            def val(qty, v):
+                return "—" if v is None else um.fmt(qty, v, 5)
+            rows.append(("__section__", "Heat exchangers"))
+            if cond is not None:
+                rows += [
+                    (f"Condenser LMTD [{u('dtemp')}]", val("dtemp", cond.lmtd)),
+                    (f"Condenser area [{u('area')}]", val("area", cond.area)),
+                    (f"Cooling water flow [{u('massflow')}]", val("massflow", cond.cw_mass)),
+                ]
+            if reb is not None:
+                rows += [
+                    (f"Reboiler ΔT [{u('dtemp')}]", val("dtemp", reb.dT)),
+                    (f"Reboiler area [{u('area')}]", val("area", reb.area)),
+                    (f"Steam flow [{u('massflow')}]", val("massflow", reb.steam_mass)),
+                ]
+        sz = getattr(self, "sizing", None)
+        if sz is not None:
+            L = u("length")
+            rows += [
+                ("__section__", "Column sizing"),
+                ("Overall tray efficiency", fmt_num(sz.efficiency, 4)),
+                ("Actual trays", str(sz.n_trays_actual)),
+                (f"Column diameter [{L}]", um.fmt("length", sz.diameter_selected, 4)),
+                (f"Column height [{L}]", um.fmt("length", sz.height, 4)),
+            ]
         rows.append(("__section__", "Messages"))
         for m in r.messages or ["None"]:
             rows.append((m, ""))

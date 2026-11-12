@@ -3,23 +3,30 @@ from __future__ import annotations
 
 import numpy as np
 from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QBrush, QColor
 from PySide6.QtWidgets import (
     QButtonGroup, QComboBox, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout,
-    QHeaderView, QLabel, QPushButton, QRadioButton, QSpinBox, QTableWidget,
+    QHeaderView, QLabel, QPushButton, QRadioButton, QSizePolicy, QSpinBox, QTableWidget,
     QTableWidgetItem, QVBoxLayout, QWidget, QAbstractItemView,
 )
 
 from ..core import components as complib
 from ..unitops.column import SPEC_KINDS, Spec
 from ..unitops.shortcut import shortcut, feed_q
-from .widgets import QuantityEdit, UnitManager, fmt_num, hint
+from .widgets import (CALC_COLOR, FIELD_WIDTH, MISSING_BG, QuantityEdit, UnitManager,
+                      calc_label, compact, fmt_num, hint)
 
 
-def _ro_item(text, align=Qt.AlignRight | Qt.AlignVCenter):
+def _ro_item(text, align=Qt.AlignRight | Qt.AlignVCenter, color=None):
     it = QTableWidgetItem(text)
     it.setFlags(it.flags() & ~Qt.ItemIsEditable)
     it.setTextAlignment(align)
+    if color:
+        it.setForeground(QBrush(QColor(color)))
     return it
+
+
+DATABANK_COLOR = "#505050"      # library data: neither user input nor calculated
 
 
 class Panel(QWidget):
@@ -66,6 +73,7 @@ class ComponentsPanel(Panel):
         for i in range(2):
             cb = QComboBox()
             cb.addItems(complib.names())
+            compact(cb)
             cb.currentTextChanged.connect(lambda _t, i=i: self._on_pick(i))
             self.combos.append(cb)
             f.addRow(f"Component {i + 1}:", cb)
@@ -78,6 +86,7 @@ class ComponentsPanel(Panel):
         self.model.addItem("NRTL activity model (modified Raoult)", "nrtl")
         self.model.addItem("Peng-Robinson EOS  (planned)", "pr")
         self.model.model().item(2).setEnabled(False)
+        compact(self.model)
         self.model.currentIndexChanged.connect(self._on_model)
         f2.addRow("Model:", self.model)
         self.warn = QLabel()
@@ -96,7 +105,7 @@ class ComponentsPanel(Panel):
         for key, r, c in layout_spec:
             lbl = {"alpha": "α (non-randomness):", "b12": "b12 [K]:", "b21": "b21 [K]:"}.get(
                 key, f"{key}:")
-            e = QuantityEdit(um, "none", width=90)
+            e = QuantityEdit(um, "none")
             e.valueChanged.connect(lambda _v, k=key: self._on_param(k))
             gl.addWidget(QLabel(lbl), r, c)
             gl.addWidget(e, r, c + 1)
@@ -111,8 +120,8 @@ class ComponentsPanel(Panel):
 
         g4 = QGroupBox("Phase behaviour (at feed pressure)")
         f4 = QFormLayout(g4)
-        self.azeo = QLabel("—")
-        self.ginf = QLabel("—")
+        self.azeo = calc_label()
+        self.ginf = calc_label()
         self.azeo.setWordWrap(True)
         f4.addRow("Azeotrope:", self.azeo)
         f4.addRow("γ∞ (infinite dilution):", self.ginf)
@@ -128,7 +137,8 @@ class ComponentsPanel(Panel):
         v3.addWidget(self.table)
         lay.addWidget(g3, 1)
         lay.addWidget(hint("Binary mixtures. Antoine form: log10(P/mmHg) = A − B/(C + T/°C). "
-                           "NRTL with all parameters zero is identical to Raoult's law."))
+                           "NRTL with all parameters zero is identical to Raoult's law. "
+                           "Property values in gray come from the built-in databank."))
         um.changed.connect(lambda _: self.refresh_table())
 
     def load(self, case):
@@ -175,6 +185,9 @@ class ComponentsPanel(Panel):
         if self._loading:
             return
         v = self.p_edit[key].value()
+        if v is None:                       # cleared: keep the previous value
+            self.p_edit[key].set_value(self.case.nrtl.get(key, 0.0))
+            return
         if key == "alpha" and not 0.0 < v <= 1.0:
             self.message.emit("NRTL α must be between 0 and 1 (typically 0.2–0.47).")
             self.p_edit[key].set_value(self.case.nrtl.get("alpha", 0.3))
@@ -198,6 +211,10 @@ class ComponentsPanel(Panel):
         try:
             th = self.case.thermo()
             P = self.case.feed.P
+            if P is None:
+                self.azeo.setText("(enter the feed pressure)")
+                self.ginf.setText("—")
+                return
             az = th.azeotrope(P)
             names = self.case.components
             if az is None:
@@ -269,7 +286,7 @@ class ComponentsPanel(Panel):
                     raw = getattr(comp, attr)
                     v = fmt_num(um.show(qty, raw), 5) if qty in (
                         "temperature", "pressure", "enthalpy", "heatcap") else fmt_num(raw, 5)
-                self.table.setItem(r, c + 1, _ro_item(v))
+                self.table.setItem(r, c + 1, _ro_item(v, color=DATABANK_COLOR))
         polar = [c.name for c in comps if c.polar]
         nrtl = self.case.thermo_model == "nrtl"
         all_zero = all(abs(self.case.nrtl.get(k, 0.0)) < 1e-15
@@ -295,7 +312,7 @@ class FeedPanel(Panel):
 
         g = QGroupBox("Feed stream  F")
         f = QFormLayout(g)
-        self.flow = QuantityEdit(um, "molarflow")
+        self.flow = QuantityEdit(um, "molarflow", required=True)
         f.addRow("Molar flow:", self.flow)
         row = QHBoxLayout()
         self.rb_vf = QRadioButton("Pressure && vapour fraction")
@@ -307,9 +324,9 @@ class FeedPanel(Panel):
         row.addWidget(self.rb_tp)
         row.addStretch(1)
         f.addRow("Specify:", row)
-        self.P = QuantityEdit(um, "pressure")
-        self.T = QuantityEdit(um, "temperature")
-        self.vf = QuantityEdit(um, "none")
+        self.P = QuantityEdit(um, "pressure", required=True)
+        self.T = QuantityEdit(um, "temperature", required=True)
+        self.vf = QuantityEdit(um, "none", required=True)
         f.addRow("Pressure:", self.P)
         f.addRow("Temperature:", self.T)
         f.addRow("Vapour fraction:", self.vf)
@@ -319,37 +336,44 @@ class FeedPanel(Panel):
         v2 = QVBoxLayout(g2)
         self.table = QTableWidget(2, 1)
         self.table.setHorizontalHeaderLabels(["Mole fraction"])
-        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        # one compact numeric column; the table hugs its contents (component
+        # names in the row header + the value column) instead of the panel width
+        hh = self.table.horizontalHeader()
+        hh.setSectionResizeMode(QHeaderView.Fixed)
+        hh.resizeSection(0, FIELD_WIDTH + 10)
         self.table.verticalHeader().setDefaultSectionSize(22)
-        self.table.setFixedHeight(72)
+        self.table.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.table.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.table.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         self.table.itemChanged.connect(self._on_comp)
-        v2.addWidget(self.table)
+        v2.addWidget(self.table, 0, Qt.AlignLeft)
         h = QHBoxLayout()
-        self.sum_lbl = QLabel()
+        self.sum_lbl = calc_label()
         btn = QPushButton("Normalize")
         btn.clicked.connect(self._normalize)
+        h.addWidget(btn)
+        h.addSpacing(8)
         h.addWidget(self.sum_lbl)
         h.addStretch(1)
-        h.addWidget(btn)
         v2.addLayout(h)
         lay.addWidget(g2)
 
         g3 = QGroupBox("Calculated feed condition")
         f3 = QFormLayout(g3)
         self.calc = {}
-        for key, lbl in (("phase", "Phase:"), ("T", "Temperature:"), ("vf", "Vapour fraction:"),
-                         ("tb", "Bubble point:"), ("td", "Dew point:"),
+        for key, lbl in (("phase", "Phase:"), ("tb", "Bubble point:"), ("td", "Dew point:"),
                          ("q", "Thermal condition q:"), ("h", "Molar enthalpy:")):
-            self.calc[key] = QLabel("—")
+            self.calc[key] = calc_label()
             f3.addRow(lbl, self.calc[key])
         lay.addWidget(g3)
-        lay.addWidget(hint("q = 1 saturated liquid, q = 0 saturated vapour, q > 1 "
-                           "subcooled, q < 0 superheated."))
+        lay.addWidget(hint("Of temperature and vapour fraction you enter one; the other is "
+                           "calculated (blue).  q = 1 saturated liquid, q = 0 saturated "
+                           "vapour, q > 1 subcooled, q < 0 superheated."))
         lay.addStretch(1)
 
         for w in (self.flow, self.P, self.T, self.vf):
             w.valueChanged.connect(self._on_edit)
-        self.rb_vf.toggled.connect(self._on_edit)
+        self.rb_vf.toggled.connect(self._on_mode)
         um.changed.connect(lambda _: self.recalc())
 
     def load(self, case):
@@ -358,13 +382,21 @@ class FeedPanel(Panel):
         self._loading = True
         self.flow.set_value(fd.flow)
         self.P.set_value(fd.P)
-        self.T.set_value(fd.T)
-        self.vf.set_value(fd.vf)
         (self.rb_tp if fd.mode == "TP" else self.rb_vf).setChecked(True)
+        self._apply_mode()
         self.load_components()
         self._loading = False
-        self._sync_enabled()
         self.recalc()
+
+    def _apply_mode(self):
+        """The specified one of T / vf is an input, the other is calculated."""
+        fd = self.case.feed
+        if fd.mode == "TP":
+            self.T.set_value(fd.T)
+            self.vf.set_calculated(None)
+        else:
+            self.vf.set_value(fd.vf)
+            self.T.set_calculated(None)
 
     def load_components(self):
         was = self._loading
@@ -373,18 +405,43 @@ class FeedPanel(Panel):
         self.table.setRowCount(len(names))
         self.table.setVerticalHeaderLabels(names)
         for i, zi in enumerate(self.case.feed.z):
-            it = QTableWidgetItem(fmt_num(zi, 6))
+            it = QTableWidgetItem("" if zi is None else fmt_num(zi, 6))
             it.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            it.setForeground(QBrush(QColor("#000000")))
+            it.setBackground(QBrush(QColor(MISSING_BG if zi is None else "#ffffff")))
+            if zi is None:
+                it.setToolTip("Required input")
             self.table.setItem(i, 0, it)
+        self._fit_table()
         self._loading = was
         self._update_sum()
         if not was:
             self.recalc()
 
-    def _sync_enabled(self):
-        tp = self.rb_tp.isChecked()
-        self.T.setEnabled(tp)
-        self.vf.setEnabled(not tp)
+    def _fit_table(self):
+        """Size the composition table exactly to its row names and value column."""
+        t = self.table
+        fw = 2 * t.frameWidth()
+        t.setFixedSize(t.verticalHeader().sizeHint().width() + t.columnWidth(0) + fw,
+                       t.horizontalHeader().sizeHint().height()
+                       + t.rowCount() * t.verticalHeader().defaultSectionSize() + fw)
+
+    def _on_mode(self, *_):
+        if self._loading:
+            return
+        fd = self.case.feed
+        to_tp = self.rb_tp.isChecked()
+        # carry the value just calculated over as the starting input
+        if to_tp and fd.T is None and self.T.is_calculated():
+            fd.T = self.T.value()
+        if not to_tp and fd.vf is None and self.vf.is_calculated():
+            fd.vf = self.vf.value()
+        fd.mode = "TP" if to_tp else "PVF"
+        self._loading = True
+        self._apply_mode()
+        self._loading = False
+        self.recalc()
+        self._changed()
 
     def _on_edit(self, *_):
         if self._loading:
@@ -392,40 +449,41 @@ class FeedPanel(Panel):
         fd = self.case.feed
         fd.flow = self.flow.value()
         fd.P = self.P.value()
-        fd.T = self.T.value()
-        fd.vf = min(max(self.vf.value(), 0.0), 1.0)
-        fd.mode = "TP" if self.rb_tp.isChecked() else "PVF"
-        self._sync_enabled()
+        if fd.mode == "TP":
+            fd.T = self.T.value()
+        else:
+            v = self.vf.value()
+            fd.vf = None if v is None else min(max(v, 0.0), 1.0)
         self.recalc()
         self._changed()
 
     def _on_comp(self, item):
         if self._loading:
             return
-        try:
-            v = float(item.text().replace(",", "."))
-            if v < 0:
-                raise ValueError
-        except ValueError:
-            self.message.emit("Mole fraction must be a non-negative number.")
-            self._loading = True
-            item.setText(fmt_num(self.case.feed.z[item.row()], 6))
-            self._loading = False
-            return
+        txt = item.text().strip().replace(",", ".")
         z = list(self.case.feed.z)
-        z[item.row()] = v
-        # binary convenience: complete the other fraction automatically
-        if len(z) == 2 and v <= 1.0:
-            z[1 - item.row()] = 1.0 - v
-            self._loading = True
-            self.table.item(1 - item.row(), 0).setText(fmt_num(1.0 - v, 6))
-            self._loading = False
+        if txt == "":
+            z[item.row()] = None
+        else:
+            try:
+                v = float(txt)
+                if v < 0:
+                    raise ValueError
+            except ValueError:
+                self.message.emit("Mole fraction must be a non-negative number.")
+                self.load_components()
+                return
+            z[item.row()] = v
+            # binary convenience: complete the other fraction automatically
+            if len(z) == 2 and v <= 1.0:
+                z[1 - item.row()] = 1.0 - v
         self.case.feed.z = z
-        self._update_sum()
-        self.recalc()
+        self.load_components()
         self._changed()
 
     def _normalize(self):
+        if any(v is None for v in self.case.feed.z):
+            return
         z = np.asarray(self.case.feed.z, dtype=float)
         if z.sum() <= 0:
             return
@@ -434,6 +492,9 @@ class FeedPanel(Panel):
         self._changed()
 
     def _update_sum(self):
+        if any(v is None for v in self.case.feed.z):
+            self.sum_lbl.setText("Sum = —")
+            return
         s = float(np.sum(self.case.feed.z))
         ok = abs(s - 1.0) < 1e-6
         self.sum_lbl.setText(f"Sum = {s:.6f}  " + ("✓" if ok else "✗ (must be 1)"))
@@ -442,6 +503,7 @@ class FeedPanel(Panel):
         if self.case is None:
             return
         um = self.um
+        tp = self.case.feed.mode == "TP"
         try:
             th = self.case.thermo()
             st = self.case.feed_stream(th)
@@ -451,8 +513,10 @@ class FeedPanel(Panel):
         except Exception as exc:  # noqa: BLE001 - show any input problem
             for lbl in self.calc.values():
                 lbl.setText("—")
+            (self.vf if tp else self.T).set_calculated(None)
             self.calc["phase"].setText(f"<span style='color:#a00000'>{exc}</span>")
             return
+        (self.vf if tp else self.T).set_calculated(st.vf if tp else st.T)
         if st.vf <= 0.0:
             phase = "Liquid" + (" (saturated)" if abs(st.T - tb) < 0.01 else " (subcooled)")
         elif st.vf >= 1.0:
@@ -460,8 +524,6 @@ class FeedPanel(Panel):
         else:
             phase = "Two-phase (liquid + vapour)"
         self.calc["phase"].setText(phase)
-        self.calc["T"].setText(f"{um.fmt('temperature', st.T)} {um.label('temperature')}")
-        self.calc["vf"].setText(fmt_num(st.vf, 5))
         self.calc["tb"].setText(f"{um.fmt('temperature', tb)} {um.label('temperature')}")
         self.calc["td"].setText(f"{um.fmt('temperature', td)} {um.label('temperature')}")
         self.calc["q"].setText(fmt_num(q, 5))
@@ -479,8 +541,12 @@ class ColumnPanel(Panel):
         self.n.setRange(3, 300)
         self.fs = QSpinBox()
         self.fs.setRange(2, 300)
+        for sb in (self.n, self.fs):
+            sb.setAlignment(Qt.AlignRight)
+            compact(sb, FIELD_WIDTH)
         self.cond = QComboBox()
         self.cond.addItems(["Total condenser", "Partial condenser (vapour distillate)"])
+        compact(self.cond)
         f.addRow("Number of stages:", self.n)
         f.addRow("Feed stage:", self.fs)
         f.addRow("Condenser:", self.cond)
@@ -489,9 +555,9 @@ class ColumnPanel(Panel):
 
         g2 = QGroupBox("Pressure")
         f2 = QFormLayout(g2)
-        self.ptop = QuantityEdit(um, "pressure")
+        self.ptop = QuantityEdit(um, "pressure", required=True)
         self.dp = QuantityEdit(um, "dpressure")
-        self.pbot = QLabel()
+        self.pbot = calc_label()
         f2.addRow("Condenser (top) pressure:", self.ptop)
         f2.addRow("Pressure drop per stage:", self.dp)
         f2.addRow("Reboiler (bottom) pressure:", self.pbot)
@@ -530,14 +596,23 @@ class ColumnPanel(Panel):
         c.feed_stage = self.fs.value()
         c.condenser = "total" if self.cond.currentIndex() == 0 else "partial"
         c.p_top = self.ptop.value()
+        if self.dp.value() is None:         # optional: empty means no pressure drop
+            self._loading = True
+            self.dp.set_value(0.0)
+            self._loading = False
         c.dp_stage = max(self.dp.value(), 0.0)
         self._update_info()
         self._changed()
 
     def _update_info(self):
+        if self.case is None:
+            return
         c = self.case.column
-        pb = c.p_top + c.dp_stage * (c.n_stages - 1)
-        self.pbot.setText(f"{self.um.fmt('pressure', pb)} {self.um.label('pressure')}")
+        if c.p_top is None:
+            self.pbot.setText("—")
+        else:
+            pb = c.p_top + c.dp_stage * (c.n_stages - 1)
+            self.pbot.setText(f"{self.um.fmt('pressure', pb)} {self.um.label('pressure')}")
         self.info.setText(
             f"Stage 1 is the condenser, stage {c.n_stages} is the reboiler, so the column "
             f"has {c.n_stages - 2} trays (theoretical stages). The feed enters on stage "
@@ -567,7 +642,7 @@ class SpecsPanel(Panel):
             for k in keys:
                 kc.addItem(SPEC_KINDS[k][0], k)
             cc = QComboBox()
-            ve = QuantityEdit(um, "none", width=100)
+            ve = QuantityEdit(um, "none", required=True)
             kc.currentIndexChanged.connect(lambda _i, r=r: self._on_kind(r))
             cc.currentIndexChanged.connect(lambda _i, r=r: self._on_edit(r))
             ve.valueChanged.connect(lambda _v, r=r: self._on_edit(r))
@@ -619,7 +694,7 @@ class SpecsPanel(Panel):
         self.comp_cb[r].setEnabled(needs_comp)
         self.val[r].set_quantity(SPEC_KINDS[kind][2])
         d = self.DEFAULTS[kind]
-        if d is None:
+        if d is None and self.case.feed.flow is not None:
             d = 0.5 * self.case.feed.flow
         self.val[r].set_value(d)
         self._on_edit(r)
@@ -645,11 +720,11 @@ class ShortcutPanel(Panel):
         lay = QVBoxLayout(self)
         g = QGroupBox("Fenske – Underwood – Gilliland shortcut design")
         f = QFormLayout(g)
-        self.keys = QLabel()
+        self.keys = calc_label()
         f.addRow("Keys:", self.keys)
-        self.rec_lk = QuantityEdit(um, "none")
-        self.rec_hk = QuantityEdit(um, "none")
-        self.rf = QuantityEdit(um, "none")
+        self.rec_lk = QuantityEdit(um, "none", required=True)
+        self.rec_hk = QuantityEdit(um, "none", required=True)
+        self.rf = QuantityEdit(um, "none", required=True)
         f.addRow("Light-key recovery in distillate:", self.rec_lk)
         f.addRow("Heavy-key recovery in bottoms:", self.rec_hk)
         f.addRow("R / Rmin:", self.rf)
@@ -721,6 +796,10 @@ class ShortcutPanel(Panel):
             c = self.case.column
             lk, hk = self._key_indices()
             sc = self.case.shortcut
+            if None in (sc.rec_lk, sc.rec_hk, sc.r_factor):
+                raise ValueError("Enter both key recoveries and R/Rmin.")
+            if c.p_top is None:
+                raise ValueError("Enter the condenser pressure on the Column page.")
             self.result = shortcut(th, feed, c.p_top, c.p_top + c.dp_stage * (c.n_stages - 1),
                                    lk, hk, sc.rec_lk, sc.rec_hk, sc.r_factor, c.condenser)
         except Exception as exc:  # noqa: BLE001
@@ -767,7 +846,7 @@ class ShortcutPanel(Panel):
         self.res_tbl.setRowCount(len(rows))
         for i, (a, b) in enumerate(rows):
             self.res_tbl.setItem(i, 0, _ro_item(a, Qt.AlignLeft | Qt.AlignVCenter))
-            self.res_tbl.setItem(i, 1, _ro_item(b))
+            self.res_tbl.setItem(i, 1, _ro_item(b, color=CALC_COLOR))
 
     def apply(self):
         r = self.result

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Launch ChemEngLab (creates the virtual environment on first run).
+# Launch ColCal (Column Calculator) (creates the virtual environment on first run).
 cd "$(dirname "$0")"
 if [ ! -x .venv/bin/python ]; then
     python3 -m venv .venv && .venv/bin/pip install -q -r requirements.txt

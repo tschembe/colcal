@@ -43,6 +43,50 @@ _QTY = {
         "SI": ("kJ/kmol·K", *_LIN(1.0)),
         "Field": ("Btu/lbmol·°F", *_LIN(0.238845897)),
     },
+    "htc": {
+        "SI": ("W/m²·K", *_LIN(1.0)),
+        "Field": ("Btu/h·ft²·°F", *_LIN(0.176110184)),
+    },
+    "area": {
+        "SI": ("m²", *_LIN(1.0)),
+        "Field": ("ft²", *_LIN(10.7639104)),
+    },
+    "dtemp": {
+        "SI": ("K", *_LIN(1.0)),
+        "Field": ("°F", *_LIN(1.8)),
+    },
+    "volflow": {
+        "SI": ("m³/h", *_LIN(1.0)),
+        "Field": ("gpm", *_LIN(4.40286745)),
+    },
+    "latent": {
+        "SI": ("kJ/kg", *_LIN(1.0)),
+        "Field": ("Btu/lb", *_LIN(0.429922614)),
+    },
+    "length": {
+        "SI": ("m", *_LIN(1.0)),
+        "Field": ("ft", *_LIN(3.2808399)),
+    },
+    "velocity": {
+        "SI": ("m/s", *_LIN(1.0)),
+        "Field": ("ft/s", *_LIN(3.2808399)),
+    },
+    "density": {
+        "SI": ("kg/m³", *_LIN(1.0)),
+        "Field": ("lb/ft³", *_LIN(0.0624279606)),
+    },
+    "viscosity": {                       # internal Pa s
+        "SI": ("mPa·s", *_LIN(1000.0)),
+        "Field": ("cP", *_LIN(1000.0)),
+    },
+    "surftension": {                     # internal N/m
+        "SI": ("mN/m", *_LIN(1000.0)),
+        "Field": ("dyn/cm", *_LIN(1000.0)),
+    },
+    "massflow_s": {                      # internal kg/s (tray loads)
+        "SI": ("kg/s", *_LIN(1.0)),
+        "Field": ("lb/s", *_LIN(2.20462262)),
+    },
     "none": {
         "SI": ("", *_LIN(1.0)),
         "Field": ("", *_LIN(1.0)),
